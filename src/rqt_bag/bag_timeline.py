@@ -58,6 +58,7 @@ class BagTimeline(QGraphicsScene):
 
     status_bar_changed_signal = Signal()
     selected_region_changed = Signal(Time, Time)
+    timeline_height_changed = Signal()
 
     def __init__(self, context, publish_clock):
         """
@@ -350,7 +351,8 @@ class BagTimeline(QGraphicsScene):
 
                 if progress_cb is not None:
                     num_entries += 1
-                    new_progress = int(100.0 * (float(num_entries) / estimated_num_entries))
+                    new_progress = bag_helper.progress_percent(
+                        num_entries, estimated_num_entries)
                     if new_progress != progress:
                         progress_cb(new_progress)
                         progress = new_progress
@@ -884,8 +886,11 @@ class BagTimeline(QGraphicsScene):
 
     def navigate_next(self):
         self.navigate_stop()
+        previous_playhead = self._timeline_frame.playhead
         self._timeline_frame.playhead = self.get_next_message_time()
         self.last_playhead = self._timeline_frame.playhead
+        if self._player:
+            self._player.publish_step(previous_playhead, self._timeline_frame.playhead)
 
     def navigate_rewind(self):
         if self._play_speed < 0.0:

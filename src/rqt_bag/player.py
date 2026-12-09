@@ -34,6 +34,8 @@ from python_qt_binding.QtCore import QObject
 from rclpy.qos import QoSProfile
 from rosbag2_py import convert_rclcpp_qos_to_rclpy_qos
 
+from rqt_bag.rosbag2 import MessageTypeUnavailableError
+
 CLOCK_TOPIC = '/clock'
 
 
@@ -48,6 +50,8 @@ class Player(QObject):
 
         self._publishing = set()
         self._publishers = {}
+        # Topics whose unavailable message type has already been reported
+        self._unavailable_topics = set()
 
         self._publish_clock = False
         self._last_clock = Time()
@@ -115,11 +119,41 @@ class Player(QObject):
         :param bag: the bag the message is in, ''rosbag.bag''
         :param entry: the bag entry
         """
-        # Don't publish unless the playhead is moving.
+        # Don't publish unless the playhead is moving forward. Stepping forward while
+        # paused publishes through publish_step() instead.
         if self.timeline.play_speed <= 0.0:
             return
 
-        (ros_message, _) = bag.deserialize_entry(entry)
+        self._publish(bag, entry)
+
+    def publish_step(self, previous_playhead, playhead):
+        """
+        Publish the messages that a step forward moved the playhead onto.
+
+        This is what play_next does in `ros2 bag play`.
+
+        :param previous_playhead: the playhead before the step, ''rclpy.time.Time''
+        :param playhead: the playhead after the step, ''rclpy.time.Time''
+        """
+        if previous_playhead is None or playhead is None or playhead <= previous_playhead:
+            return
+
+        for topic in list(self._publishing):
+            bag, entry = self.timeline.get_entry(playhead, topic)
+            if entry is not None and entry.timestamp > previous_playhead.nanoseconds:
+                self._publish(bag, entry)
+
+    def _publish(self, bag, entry):
+        try:
+            (ros_message, _) = bag.deserialize_entry(entry)
+        except MessageTypeUnavailableError as ex:
+            # The message package is not installed in the current environment; skip
+            # the message and keep playing instead of taking the GUI down. Report it
+            # only once per topic, since every message of the topic fails the same way.
+            if entry.topic not in self._unavailable_topics:
+                self._unavailable_topics.add(entry.topic)
+                self._logger.error(f'Cannot publish messages on topic {entry.topic}: {ex}')
+            return
 
         # Create publisher if this is the first message on the topic
         if entry.topic not in self._publishers:
