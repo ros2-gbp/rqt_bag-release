@@ -51,6 +51,10 @@ WRITE_ONLY_MSG = 'open for writing only, returning None'
 Entry = namedtuple('Entry', ['topic', 'data', 'timestamp'])
 
 
+class MessageTypeUnavailableError(Exception):
+    """The message type of a bag entry is not available in the current environment."""
+
+
 class Rosbag2:
 
     def __init__(self, bag_path, recording=False, topics={},
@@ -65,7 +69,19 @@ class Rosbag2:
             self.metadata.duration = Duration(nanoseconds=0)
             self.topic_metadata_map = topics
         else:
-            self.reader = rosbag2_py.SequentialReader()
+            # Bags recorded with per-message compression store the compressed payload in
+            # the storage file. A plain SequentialReader returns those payloads verbatim,
+            # which breaks message deserialization, so open those bags with a
+            # SequentialCompressionReader, which decompresses messages transparently.
+            # The compression settings are read from the metadata before opening the bag,
+            # because opening a compressed bag with a plain reader may already fail.
+            metadata_io = rosbag2_py.MetadataIo()
+            metadata = (metadata_io.read_metadata(bag_path)
+                        if metadata_io.metadata_file_exists(bag_path) else None)
+            message_compressed = (metadata is not None and bool(metadata.compression_format)
+                                  and metadata.compression_mode.upper() == 'MESSAGE')
+            self.reader = (rosbag2_py.SequentialCompressionReader() if message_compressed
+                           else rosbag2_py.SequentialReader())
             self.reader.open(
                 rosbag2_py.StorageOptions(uri=bag_path), rosbag2_py.ConverterOptions())
             self.metadata = self.reader.get_metadata()
@@ -215,7 +231,8 @@ class Rosbag2:
             if next_entry.timestamp <= t_end.nanoseconds:
                 if progress_cb is not None:
                     num_entries += 1
-                    new_progress = int(100.0 * (float(num_entries) / estimated_num_entries))
+                    new_progress = bag_helper.progress_percent(
+                        num_entries, estimated_num_entries)
                     if new_progress != progress:
                         progress_cb(new_progress)
                         progress = new_progress
@@ -253,9 +270,12 @@ class Rosbag2:
         else:
             topics = [topic] if topic is not None else []
 
-        range_duration = t_end - t_start
-        bag_duration = self.get_latest_timestamp() - self.get_earliest_timestamp()
-        fraction = bag_helper.to_sec(range_duration) / bag_helper.to_sec(bag_duration)
+        range_duration = bag_helper.to_sec(t_end - t_start)
+        bag_duration = bag_helper.to_sec(
+            self.get_latest_timestamp() - self.get_earliest_timestamp())
+        # All messages of a bag with a single message, or with several messages with the
+        # same timestamp, are at one instant; assume that the range contains it.
+        fraction = range_duration / bag_duration if bag_duration > 0.0 else 1.0
 
         num_messages = 0
         for t_info in self.metadata.topics_with_message_count:
@@ -265,11 +285,20 @@ class Rosbag2:
         return int(fraction * num_messages)
 
     def read_next(self):
-        return Entry(*self.reader.read_next())
+        topic, data, timestamp, _ = self.reader.read_next_ext()
+        return Entry(topic, data, timestamp)
 
     def deserialize_entry(self, entry):
         """Deserialize a bag entry into its corresponding ROS message."""
         msg_type_name = self.get_topic_type(entry.topic)
-        msg_type = get_message(msg_type_name)
+        try:
+            msg_type = get_message(msg_type_name)
+        except (AttributeError, ImportError) as ex:
+            # The package providing the message type is typically not installed in the
+            # current environment. Raise a descriptive error instead of the raw import
+            # error so that the caller can report the actual problem to the user.
+            raise MessageTypeUnavailableError(
+                f'Message type "{msg_type_name}" of topic "{entry.topic}" is not available '
+                f'in the current environment: {ex}') from ex
         ros_message = deserialize_message(entry.data, msg_type)
         return (ros_message, msg_type_name)
