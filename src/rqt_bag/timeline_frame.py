@@ -254,20 +254,8 @@ class TimelineFrame(QGraphicsItem):
                     dstamp = self._stamp_left - bag_helper.to_sec(self._start_stamp)
                 self.translate_timeline(-dstamp)
 
-            # Update the playhead positions
-            for topic in self.topics:
-                bag, entry = self.scene().get_entry(self._playhead, topic)
-                if entry:
-                    if topic in self.scene()._playhead_positions and \
-                            self.scene()._playhead_positions[topic] == (bag, entry.timestamp):
-                        continue
-                    new_playhead_position = (bag, entry.timestamp)
-                else:
-                    new_playhead_position = (None, None)
-                with self.scene()._playhead_positions_cvs[topic]:
-                    self.scene()._playhead_positions[topic] = new_playhead_position
-                    # notify all message loaders that a new message needs to be loaded
-                    self.scene()._playhead_positions_cvs[topic].notify_all()
+            # Wake the message loaders so they recompute the position of their playheads.
+            self.scene()._notify_playhead_changed()
             self.scene().update()
             self.scene().status_bar_changed_signal.emit()
 
@@ -277,6 +265,11 @@ class TimelineFrame(QGraphicsItem):
     @property
     def _history_right(self):
         return self._history_left + self._history_width
+
+    @property
+    def scene_height(self):
+        """Total height the timeline occupies, bottom margin included."""
+        return self._history_bottom + self._margin_bottom
 
     @property
     def has_selected_region(self):
@@ -389,8 +382,6 @@ class TimelineFrame(QGraphicsItem):
                             self._topic_name_spacing + max_topic_name_width +
                             self._topic_name_spacing)
         new_history_width = self._scene_width - new_history_left - self._margin_right
-        self._history_left = new_history_left
-        self._history_width = new_history_width
 
         # Calculate the bounds for each topic
         self._history_bounds = {}
@@ -406,14 +397,32 @@ class TimelineFrame(QGraphicsItem):
             if not topic_height:
                 topic_height = self._topic_font_height + self._topic_vertical_padding
 
-            self._history_bounds[topic] = (self._history_left, y,
-                                           self._history_width, topic_height)
+            self._history_bounds[topic] = (new_history_left, y,
+                                           new_history_width, topic_height)
 
             y += topic_height
 
         new_history_bottom = max([y + h for (_, y, _, h) in self._history_bounds.values()]) - 1
-        if new_history_bottom != self._history_bottom:
-            self._history_bottom = new_history_bottom
+
+        # The bounding rect of this item is built from the bounds calculated above, so the
+        # scene has to be told about the change before they are applied. Without it the
+        # scene keeps using the geometry it has cached for this item, which makes it drop
+        # every mouse event outside of that stale region (e.g. all clicks into a timeline
+        # that has just been loaded into an already visible window).
+        if (new_history_left != self._history_left or
+                new_history_width != self._history_width or
+                new_history_bottom != self._history_bottom):
+            self.prepareGeometryChange()
+        height_changed = new_history_bottom != self._history_bottom
+
+        self._history_left = new_history_left
+        self._history_width = new_history_width
+        self._history_bottom = new_history_bottom
+
+        if height_changed:
+            # widgets that size themselves after the timeline (e.g. its scroll range)
+            # cannot notice this themselves, as the layout only runs while drawing
+            self.scene().timeline_height_changed.emit()
 
     def _draw_topic_histories(self, painter):
         """
@@ -886,37 +895,49 @@ class TimelineFrame(QGraphicsItem):
         if self._start_stamp is None or self._end_stamp is None:
             return 0
 
-        if isinstance(topic, Iterable) and not isinstance(topic, str):
-            topics = [t for t in topic if t in self.invalidated_caches]
+        requested = list(topic) if isinstance(topic, Iterable) and not isinstance(topic, str) \
+            else [topic]
+
+        # The lock is only held to pick the topics up, not while the bags are read, so
+        # that adding another bag never has to wait for the indexing to finish.
+        with self.index_cache_cv:
+            topics = [t for t in requested if t in self.invalidated_caches]
             if len(topics) == 0:
                 return 0
-        else:
-            if topic not in self.invalidated_caches:
-                return 0
-            topics = [topic]
 
-        start_time = self._start_stamp
-        for t in topics:
-            if t not in self.index_cache:
-                # Don't have any cache of messages in this topic
-                topic_cache = []
-                self.index_cache[t] = topic_cache
-            else:
-                topic_cache = self.index_cache[t]
+            start_time = self._start_stamp
+            topic_caches = {}
+            for t in topics:
+                self.invalidated_caches.remove(t)
+                # Reuse the cache of messages in this topic, if there is any
+                topic_cache = self.index_cache.setdefault(t, [])
                 if len(topic_cache) > 0:
                     start_time = min(start_time, Time(seconds=max(0.0, topic_cache[-1])))
+                topic_caches[t] = topic_cache
 
         end_time = self._end_stamp
 
         newly_added = 0
-        for entry in self.scene().get_entries(topics, start_time, end_time, progress_cb):
-            topic_cache = self.index_cache[entry.topic]
-            topic_cache.append(bag_helper.to_sec(Time(nanoseconds=entry.timestamp)))
-            newly_added += 1
-
-        for t in topics:
-            if t in self.invalidated_caches:
-                self.invalidated_caches.remove(t)
+        completed = False
+        try:
+            for entry in self.scene().get_entries(topics, start_time, end_time, progress_cb):
+                if entry.topic in self.invalidated_caches:
+                    # A bag with this topic was added in the meantime, so what is being
+                    # read is outdated.
+                    break
+                topic_caches[entry.topic].append(
+                    bag_helper.to_sec(Time(nanoseconds=entry.timestamp)))
+                newly_added += 1
+            else:
+                completed = True
+        finally:
+            if not completed:
+                # Start over with all topics of this run; their caches are incomplete.
+                with self.index_cache_cv:
+                    for t in topics:
+                        if self.index_cache.get(t) is topic_caches[t]:
+                            del self.index_cache[t]
+                        self.invalidated_caches.add(t)
 
         return newly_added
 
