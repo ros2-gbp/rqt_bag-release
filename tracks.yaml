@@ -1,4 +1,4 @@
-release_repo_url: git@github.com:ros2-gbp/rqt_bag-release.git
+release_repo_url: https://github.com/ros2-gbp/rqt_bag-release.git
 tracks:
   galactic:
     actions:
