@@ -2,32 +2,87 @@
 Changelog for package rqt_bag
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-2.2.7 (2026-12-08)
+2.3.7 (2026-12-11)
+------------------
+* Fix division by zero indexing bags of zero duration (`#245 <https://github.com/ros-visualization/rqt_bag/issues/245>`_)
+  The progress estimation divided by the duration of the bag, which is 0 for a bag with a single message. The indexing thread died, and the message was never drawn in the timeline. The same happened for a time range estimated to hold no entries.
+  Co-authored-by: Claude Fable 5.2 <noreply@anthropic.com>
+* Make the progressbar actually work when bags are loading (`#235 <https://github.com/ros-visualization/rqt_bag/issues/235>`_)
+  Co-authored-by: Alejandro Hernandez Cordero <ahcorde@gmail.com>
+  Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+* Fix clicks into timeline right after rqt_bag is started (`#237 <https://github.com/ros-visualization/rqt_bag/issues/237>`_)
+  fix: Fix clicks into timeline right after rqt_bag is started.
+  When rqt_bag was started with non-maximized window and a bag path was given from CLI, it started in a mode where most timeline clicks were ignored. Properly propagating size changes of timeline frame fixes that.
+  Assisted-by: Qwen:qwen-3.8-flash-next Jetbrains Junie
+* Use rosbag2_py Reader.read_next_ext() instead of read_next() (`#233 <https://github.com/ros-visualization/rqt_bag/issues/233>`_)
+  `Reader.read_next()` has been deprecated since `ros2/rosbag2#2061 <https://github.com/ros2/rosbag2/issues/2061>`_
+  (Lyrical) in favor of `read_next_ext()`, which also returns the send
+  timestamp, and it is being removed in Rolling.
+  Needed for `ros2/rosbag2#2572 <https://github.com/ros2/rosbag2/issues/2572>`_, which removes it. Merge this one first.
+  ### Did you use Generative AI?
+  Claude Opus 5.5 to make this change.
+* Use rosbag2_py Reader.read_next_ext() instead of read_next()
+  `Reader.read_next()` has been deprecated since
+  https://github.com/ros2/rosbag2/pull/2061 (Lyrical) in favor of
+  `read_next_ext()`, which also returns the send timestamp, and it is
+  being removed in Rolling.
+* Add rqt_bag documentation and tutorials (`#231 <https://github.com/ros-visualization/rqt_bag/issues/231>`_)
+* Remove ROS 1 leftovers (`#230 <https://github.com/ros-visualization/rqt_bag/issues/230>`_)
+* Support MCAP bags with per-message compression + do not fail on unknown messages (`#223 <https://github.com/ros-visualization/rqt_bag/issues/223>`_)
+  * Open per-message compressed bags with a decompressing reader
+  Bags recorded with --compression-mode message (e.g. mcap + zstd) store
+  the compressed payload in the storage. A plain SequentialReader returns
+  those payloads verbatim, so rqt_bag failed to deserialize any message
+  from such bags.
+  Read the compression settings from metadata.yaml before opening the bag
+  and use a SequentialCompressionReader for per-message compressed bags,
+  which decompresses messages transparently. Fall back to the plain reader
+  if the compression reader cannot be opened.
+  Assisted-by: Qwen:qwen-3.8-flash-next Jetbrains Junie
+  Co-authored-by: Alejandro Hernandez Cordero <ahcorde@gmail.com>
+* Fix --clock publishing crash in Player (`#219 <https://github.com/ros-visualization/rqt_bag/issues/219>`_)
+* Publish the message under the playhead when stepping or seeking while paused (`#218 <https://github.com/ros-visualization/rqt_bag/issues/218>`_)
+  Player.message_viewed() dropped every message unless play_speed was
+  positive. navigate_next() and navigate_previous() stop playback before
+  they move the playhead, so stepping through a bag never published
+  anything, and neither did seeking while paused.
+  Publish while paused too, so a step or seek publishes the message it
+  lands on once, like play_next in `ros2 bag play`. Reverse playback
+  still publishes nothing, since it would send messages backwards in
+  time.
+  Fixes `#216 <https://github.com/ros-visualization/rqt_bag/issues/216>`_
+* Contributors: Alejandro Hernández Cordero, Christophe Bedard, Martin Pecka, Rahul Seervi
+
+2.3.6 (2026-10-22)
+------------------
+* Added missing deps in package.xml (`#217 <https://github.com/ros-visualization/rqt_bag/issues/217>`_)
+* Contributors: Alejandro Hernández Cordero
+
+2.3.5 (2026-09-04)
+------------------
+* Removed Qt5 support (`#215 <https://github.com/ros-visualization/rqt_bag/issues/215>`_)
+* Contributors: Alejandro Hernández Cordero
+
+2.3.4 (2026-08-24)
+------------------
+* Use scoped PyQt6 enums instead of removed flat aliases (`#213 <https://github.com/ros-visualization/rqt_bag//issues/213>`_)
+* Contributors: Incheon Robotics
+
+2.3.3 (2026-06-18)
+------------------
+* Modernizes python: super(), f-string and others (`#211 <https://github.com/ros-visualization/rqt_bag/issues/211>`_)
+* Contributors: Alejandro Hernández Cordero
+
+2.3.2 (2026-06-05)
 ------------------
 
-* Fix division by zero when indexing bags of zero duration (`#245 <https://github.com/ros-visualization/rqt_bag/issues/245>`_) (`#252 <https://github.com/ros-visualization/rqt_bag/issues/252>`_)
-* Fix timeline clicks being ignored right after ``rqt_bag`` starts (`#237 <https://github.com/ros-visualization/rqt_bag/issues/237>`_) (`#248 <https://github.com/ros-visualization/rqt_bag/issues/248>`_)
-* Support MCAP bags with per-message compression and avoid failing on unknown messages (`#223 <https://github.com/ros-visualization/rqt_bag/issues/223>`_) (`#226 <https://github.com/ros-visualization/rqt_bag/issues/226>`_)
-* Publish the message under the playhead when stepping or seeking while paused (`#218 <https://github.com/ros-visualization/rqt_bag/issues/218>`_) (`#220 <https://github.com/ros-visualization/rqt_bag/issues/220>`_)
-* Contributors: Alejandro Hernández Cordero, Martin Pecka, Rahul Seervi
-
-2.2.6 (2026-10-22)
+2.3.1 (2026-05-13)
 ------------------
-* Use scoped PyQt6 enums instead of removed flat aliases (backport `#213 <https://github.com/ros-visualization/rqt_bag/issues/213>`_) (`#214 <https://github.com/ros-visualization/rqt_bag/issues/214>`_)
-* Contributors: mergify[bot]
+* Fix Qt6 issues (`#207 <https://github.com/ros-visualization/rqt_bag/issues/207>`_)
+* Contributors: Alejandro Hernández Cordero
 
-2.2.5 (2026-06-18)
+2.3.0 (2026-05-07)
 ------------------
-* Modernizes python: super(), f-string and others (backport `#211 <https://github.com/ros-visualization/rqt_bag/issues/211>`_) (`#212 <https://github.com/ros-visualization/rqt_bag/issues/212>`_)
-* Contributors: mergify[bot]
-
-2.2.4 (2026-06-05)
-------------------
-
-2.2.3 (2026-05-13)
-------------------
-* Fix Qt6 issues (backport `#207 <https://github.com/ros-visualization/rqt_bag/issues/207>`_) (`#208 <https://github.com/ros-visualization/rqt_bag/issues/208>`_)
-* Contributors: mergify[bot]
 
 2.2.2 (2026-04-13)
 ------------------

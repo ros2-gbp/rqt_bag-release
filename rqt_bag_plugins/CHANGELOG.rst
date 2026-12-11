@@ -2,26 +2,52 @@
 Changelog for package rqt_bag_plugins
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-2.2.7 (2026-12-08)
+2.3.7 (2026-12-11)
 ------------------
-
-* Avoid failing on unknown message types in image timeline renderer and plot view (`#223 <https://github.com/ros-visualization/rqt_bag/issues/223>`_) (`#226 <https://github.com/ros-visualization/rqt_bag/issues/226>`_)
+* Ros wiki migration rqt bag plugins rolling (`#229 <https://github.com/ros-visualization/rqt_bag/issues/229>`_)
+  Co-authored-by: Tully Foote <tully.foote@gmail.com>
+* Remove ROS 1 leftovers (`#230 <https://github.com/ros-visualization/rqt_bag/issues/230>`_)
+* Support MCAP bags with per-message compression + do not fail on unknown messages (`#223 <https://github.com/ros-visualization/rqt_bag/issues/223>`_)
+  * Open per-message compressed bags with a decompressing reader
+  Bags recorded with --compression-mode message (e.g. mcap + zstd) store
+  the compressed payload in the storage. A plain SequentialReader returns
+  those payloads verbatim, so rqt_bag failed to deserialize any message
+  from such bags.
+  Read the compression settings from metadata.yaml before opening the bag
+  and use a SequentialCompressionReader for per-message compressed bags,
+  which decompresses messages transparently. Fall back to the plain reader
+  if the compression reader cannot be opened.
+  Assisted-by: Qwen:qwen-3.8-flash-next Jetbrains Junie
+  Co-authored-by: Alejandro Hernandez Cordero <ahcorde@gmail.com>
 * Contributors: Alejandro Hernández Cordero, Martin Pecka
 
-2.2.6 (2026-10-22)
+2.3.6 (2026-10-22)
+------------------
+* Added missing deps in package.xml (`#217 <https://github.com/ros-visualization/rqt_bag/issues/217>`_)
+* Contributors: Alejandro Hernández Cordero
+
+2.3.5 (2026-09-04)
+------------------
+* Removed Qt5 support (`#215 <https://github.com/ros-visualization/rqt_bag/issues/215>`_)
+* Contributors: Alejandro Hernández Cordero
+
+2.3.4 (2026-08-24)
 ------------------
 
-2.2.5 (2026-06-18)
+2.3.3 (2026-06-18)
 ------------------
-* Modernizes python: super(), f-string and others (backport `#211 <https://github.com/ros-visualization/rqt_bag/issues/211>`_) (`#212 <https://github.com/ros-visualization/rqt_bag/issues/212>`_)
-* Contributors: mergify[bot]
+* Modernizes python: super(), f-string and others (`#211 <https://github.com/ros-visualization/rqt_bag/issues/211>`_)
+* Contributors: Alejandro Hernández Cordero
 
-2.2.4 (2026-06-05)
+2.3.2 (2026-06-05)
 ------------------
-* Qt6 fixes (backport `#209 <https://github.com/ros-visualization/rqt_bag/issues/209>`_) (`#210 <https://github.com/ros-visualization/rqt_bag/issues/210>`_)
-* Contributors: mergify[bot]
+* Qt6 fixes (`#209 <https://github.com/ros-visualization/rqt_bag/issues/209>`_)
+* Contributors: Alejandro Hernández Cordero
 
-2.2.3 (2026-05-13)
+2.3.1 (2026-05-13)
+------------------
+
+2.3.0 (2026-05-07)
 ------------------
 
 2.2.2 (2026-04-13)
