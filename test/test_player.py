@@ -31,6 +31,7 @@
 from types import SimpleNamespace
 
 import pytest
+from rclpy.qos import QoSProfile
 from rclpy.time import Time
 from rqt_bag import player as player_module
 from rqt_bag.bag_timeline import BagTimeline
@@ -51,6 +52,7 @@ class FakeNode:
 
     def __init__(self):
         self.published = []
+        self.qos_profiles = []
         self.errors = []
 
     def get_logger(self):
@@ -58,6 +60,7 @@ class FakeNode:
             error=self.errors.append))
 
     def create_publisher(self, msg_type, topic, qos_profile):
+        self.qos_profiles.append(qos_profile)
         return FakePublisher(self.published)
 
 
@@ -72,6 +75,13 @@ class FakeBag:
 
     def get_topic_metadata(self, topic):
         return SimpleNamespace(offered_qos_profiles=[None])
+
+
+class NoQosBag(FakeBag):
+    """A bag that does not store the QoS profiles its topics were published with."""
+
+    def get_topic_metadata(self, topic):
+        return SimpleNamespace(offered_qos_profiles=[])
 
 
 class MissingTypeBag(FakeBag):
@@ -114,9 +124,17 @@ class FakeTimeline:
         entries = [e for e in self.bag.entries if e.timestamp < t.nanoseconds]
         return (self.bag, entries[-1]) if entries else (None, None)
 
+    def get_entry_timestamp_before(self, t):
+        entries = [e for e in self.bag.entries if e.timestamp < t.nanoseconds]
+        return (self.bag, Time(nanoseconds=entries[-1].timestamp)) if entries else (None, None)
+
     def get_entry_after(self, t):
         entries = [e for e in self.bag.entries if e.timestamp > t.nanoseconds]
         return (self.bag, entries[0]) if entries else (None, None)
+
+    def get_entry_timestamp_after(self, t):
+        entries = [e for e in self.bag.entries if e.timestamp > t.nanoseconds]
+        return (self.bag, Time(nanoseconds=entries[0].timestamp)) if entries else (None, None)
 
     def view_playhead(self, topic):
         """Show the Player the message under the playhead, as MessageListenerThread does."""
@@ -161,6 +179,15 @@ def test_skips_message_with_unavailable_type_while_publishing(make_player):
     assert timeline._player._publishers == {}
     # The problem is reported once per topic, not once per message.
     assert len(timeline._player._node.errors) == 1
+
+
+def test_publishes_topic_without_recorded_qos_with_default_qos(make_player):
+    # Bags that were not recorded by `ros2 bag record` may not store any QoS profile.
+    timeline = FakeTimeline(NoQosBag([entry('/a', 1)]), playhead=1, play_speed=1.0)
+    published = make_player(timeline, ['/a'])
+    timeline.view_playhead('/a')
+    assert published == ['/a@1']
+    assert timeline._player._node.qos_profiles == [QoSProfile(depth=10)]
 
 
 def test_does_not_publish_while_playing_in_reverse(make_player):
@@ -218,4 +245,15 @@ def test_step_forward_from_the_end_wraps_without_publishing(make_player):
     published = make_player(timeline, ['/a'])
     timeline.navigate_next()
     assert timeline._timeline_frame.playhead == Time(nanoseconds=1)
+    assert published == []
+
+
+def test_step_without_playhead_does_nothing(make_player):
+    # The playhead is not set when the loaded bags have no messages.
+    timeline = FakeTimeline(FakeBag([entry('/a', 1)]), playhead=1)
+    timeline._timeline_frame.playhead = None
+    published = make_player(timeline, ['/a'])
+    timeline.navigate_next()
+    timeline.navigate_previous()
+    assert timeline._timeline_frame.playhead is None
     assert published == []
