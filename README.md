@@ -1,3 +1,28 @@
+## rqt_bag (rolling) - 2.4.0-1
+
+The packages in the `rqt_bag` repository were released into the `rolling` distro by running `/usr/bin/bloom-release -r rolling -t rolling -y --no-web rqt_bag` on `Wed, 23 Dec 2026 19:01:28 -0000`
+
+These packages were released:
+- `rqt_bag`
+- `rqt_bag_plugins`
+
+Version of package(s) in repository `rqt_bag`:
+
+- upstream repository: https://github.com/ros-visualization/rqt_bag.git
+- release repository: https://github.com/ros2-gbp/rqt_bag-release.git
+- rosdistro version: `2.3.7-1`
+- old version: `2.3.7-1`
+- new version: `2.4.0-1`
+
+Versions of tools used:
+
+- bloom version: `0.14.4`
+- catkin_pkg version: `1.1.1`
+- rosdep version: `0.27.0`
+- rosdistro version: `1.1.0`
+- vcstools version: `0.1.42`
+
+
 ## rqt_bag (lyrical) - 2.2.8-1
 
 The packages in the `rqt_bag` repository were released into the `lyrical` distro by running `/usr/bin/bloom-release -r lyrical -t lyrical -y --no-web rqt_bag` on `Wed, 23 Dec 2026 18:00:39 -0000`
