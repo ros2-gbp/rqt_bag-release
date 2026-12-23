@@ -31,13 +31,16 @@ import os
 import queue
 import threading
 import time
+from typing import Callable
 
 from ament_index_python import get_resource
 
 from python_qt_binding import loadUi
-from python_qt_binding.QtCore import qDebug, QObject, Qt, QTimer, qWarning, Signal
+from python_qt_binding.QtCore import qDebug, QObject, QSettings, Qt, QTimer, qWarning, Signal
 from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import QFileDialog, QGraphicsView, QWidget
+from qt_gui.settings import Settings
+from qt_gui.settings_proxy import SettingsProxy
 
 from rclpy import logging
 
@@ -79,6 +82,14 @@ class BagLoader(QObject):
     def __init__(self):
         super(BagLoader, self).__init__()
         self._filenames = queue.Queue()
+
+        qsettings = QSettings(
+            QSettings.Format.IniFormat, QSettings.Scope.UserScope, 'ros.org', 'rqt_gui')
+        settings = Settings(SettingsProxy(qsettings), 'plugin_manager')
+        # cache of the discovery of the bag index plugins, see Rosbag2.__init__
+        self._index_plugin_cache_settings = (
+            settings.get_settings('discovery_data').get_settings('rqt_bag_index'))
+
         # Opening a bag cannot be interrupted. A daemon thread can be left behind
         # when the widget is closed in the middle of it.
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -86,21 +97,24 @@ class BagLoader(QObject):
     def start(self):
         self._thread.start()
 
-    def load(self, filename):
-        self._filenames.put(filename)
+    def load(self, filename, index_progress_cb: Callable[[int], None] | None = None):
+        self._filenames.put((filename, index_progress_cb))
 
     def stop(self):
-        self._filenames.put(None)
+        self._filenames.put((None, None))
         self._thread.join(2.0)
 
     def _run(self):
         while True:
-            filename = self._filenames.get()
+            filename, progress_cb = self._filenames.get()
             if filename is None:
                 return
             bag, error = None, None
             try:
-                bag = Rosbag2(filename)
+                bag = Rosbag2(
+                    filename,
+                    index_plugin_cache_settings=self._index_plugin_cache_settings,
+                    index_progress_cb=progress_cb)
             except Exception as ex:
                 error = str(ex)
             try:
@@ -201,6 +215,7 @@ class BagWidget(QWidget):
         self._entry_loading_refresh_pending = False
 
         self._timeline.status_bar_changed_signal.connect(self._update_status_bar)
+        self._timeline.export_status_changed.connect(self.set_status_text.emit)
         # the timeline only calculates its own bounds while it is drawn, so it has to report
         # them back. the update is queued to leave the current paint event alone
         self._timeline.timeline_height_changed.connect(
@@ -370,7 +385,12 @@ class BagWidget(QWidget):
         #  shown
         # self.progress_bar.setRange(0, 0)
         self.set_status_text.emit(f"Loading '{os.path.split(filename)[0]}' ...")
-        self._bag_loader.load(filename)
+
+        def index_progress_cb(progress: int):
+            self.set_status_text.emit(
+                f"Building bag index '{os.path.split(filename)[0]}': {progress}%")
+
+        self._bag_loader.load(filename, index_progress_cb)
 
     def _bag_opened(self, bag, filename, error):
         """Add a bag opened by the loader thread to the timeline."""
@@ -394,9 +414,9 @@ class BagWidget(QWidget):
         self.slower_button.setEnabled(True)
         self.begin_button.setEnabled(True)
         self.end_button.setEnabled(True)
-        self.save_button.setEnabled(False)
         self.record_button.setEnabled(False)
         self._timeline.add_bag(bag)
+        self.save_button.setEnabled(self._timeline._get_start_stamp() is not None)
         qDebug(f"Done loading '{filename.encode(errors='replace')}'")
         # put the progress bar back the way it was
         self.set_status_text.emit('')
@@ -420,15 +440,23 @@ class BagWidget(QWidget):
             self.save_button.setEnabled(False)
             self.load_button.setEnabled(True)
             return
-        # TODO(Yadunund): Enable this code pathway when support for extracting regions
-        # from loaded bags is available.
+        topics = self._timeline._get_topics()
+        if not topics:
+            return
+        previous_selection = getattr(self, 'topic_selection', None)
+        if previous_selection:
+            previous_selection.close()
+        self.topic_selection = TopicSelection(self._timeline._context.node, export_topics=topics)
+        self.topic_selection.export_topics_selected.connect(self._on_export_topics_selected)
+
+    def _on_export_topics_selected(self, topics):
         # Get the bag name to save to, prepopulating the dialog input with the current time
         proposed_filename = time.strftime('%Y-%m-%d-%H-%M-%S', time.localtime(time.time()))
         filename = QFileDialog.getSaveFileName(self,
                                                self.tr('Save selected region...'),
                                                proposed_filename)
         if filename[0] != '':
-            self._timeline.copy_region_to_bag(filename[0])
+            self._timeline.copy_region_to_bag(filename[0], topics)
 
     def _set_status_text(self, text):
         self._status_text = text
@@ -540,6 +568,9 @@ class BagWidget(QWidget):
 
     def shutdown_all(self):
         self._closing = True
+        selection = getattr(self, 'topic_selection', None)
+        if selection:
+            selection.close()
         self._bag_loader.stop()
         self._timeline.handle_close()
 
